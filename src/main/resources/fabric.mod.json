@@ -30,10 +30,10 @@
         "fabricloader": ">=${loader_version}",
         "fabric-language-kotlin": ">=${kotlin_loader_version}",
         "fabric-api": "*",
-        "watermedia": ">=3.0.3",
         "minecraft": "${minecraft_version}"
     },
     "suggests": {
+        "watermedia": ">=3.0.3",
         "watermedia_binaries": ">=3.0.3"
     }
 }
