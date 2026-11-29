@@ -1,13 +1,17 @@
 package net.astrorbits.differangle.world
 
+import net.astrorbits.differangle.DifferangleEvents
 import net.minecraft.core.BlockPos
 import net.minecraft.core.HolderLookup
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
+import java.util.Collections
 import java.util.UUID
+import java.util.WeakHashMap
 
 class ScreenBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(WorldResources.screenType, pos, state) {
     var screenUuid: UUID = UUID.randomUUID(); private set
@@ -34,12 +38,15 @@ class ScreenBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(WorldRes
         revision++
         setChanged()
         level?.sendBlockUpdated(blockPos, blockState, blockState, 3)
+        val serverLevel = level as? ServerLevel ?: return
+        DifferangleEvents.publish(serverLevel, this)
     }
 
     fun tick() {
         val world = level ?: return
         if (world.isClientSide) clientLoaded.add(this)
         else {
+            loaded.add(this)
             val dimension = world.dimension().identifier().toString()
             if (savedDimension.isNotEmpty() && savedDimension != dimension) renewIdentity()
             savedDimension = dimension
@@ -52,7 +59,7 @@ class ScreenBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(WorldRes
         }
     }
 
-    override fun setRemoved() { super.setRemoved(); clientLoaded.remove(this) }
+    override fun setRemoved() { super.setRemoved(); clientLoaded.remove(this); loaded.remove(this) }
     override fun saveAdditional(out: ValueOutput) {
         super.saveAdditional(out)
         out.putString("screen_uuid", screenUuid.toString())
@@ -83,6 +90,12 @@ class ScreenBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(WorldRes
     override fun getUpdateTag(registries: HolderLookup.Provider) = saveCustomOnly(registries)
 
     companion object {
-        val clientLoaded: MutableSet<ScreenBlockEntity> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+        val clientLoaded: MutableSet<ScreenBlockEntity> = Collections.newSetFromMap(WeakHashMap())
+        private val loaded: MutableSet<ScreenBlockEntity> = Collections.newSetFromMap(WeakHashMap())
+
+        /** 当前已加载、并且至少 tick 过一次的服务端屏幕。 */
+        @JvmStatic
+        fun loadedOnServer(level: ServerLevel): List<ScreenBlockEntity> =
+            loaded.filter { it.level === level && !it.isRemoved }
     }
 }
