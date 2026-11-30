@@ -83,6 +83,7 @@ private class WaterMediaSession(
     private var observedPlayerTimeNanos = 0L
     private var recoveryCount = 0
     private var pendingSeek = false
+    private var seekTokens = IntArray(0)
     private var localEnded = false
     private var resolvedDurationMillis = 0L
     override val playbackDurationMillis get() = config.durationMillis.takeIf { it > 0L } ?: resolvedDurationMillis
@@ -127,6 +128,7 @@ private class WaterMediaSession(
 
     override fun tick() {
         if (closed || playbackEnded) return
+        pollExternalSeek()
         val active = player
         if (active == null) {
             if (!CodecsAPI.ffmpegLoaded()) {
@@ -358,7 +360,13 @@ private class WaterMediaSession(
         var target = (config.positionAt(gameTime) * 1000.0).roundToLong().coerceAtLeast(0L)
         val duration = active.duration()
         if (duration > 0L) target = if (config.loop) Math.floorMod(target, duration) else target.coerceAtMost(duration)
-        return target
+        return DifferangleClientPlayback.adjustMillis(request, target)
+    }
+
+    private fun pollExternalSeek() {
+        val count = DifferangleClientPlayback.signalCount()
+        if (seekTokens.size != count) seekTokens = IntArray(count)
+        if (DifferangleClientPlayback.pollSeek(request, seekTokens)) pendingSeek = true
     }
 
     private fun mediaVolume(): Int {
