@@ -8,9 +8,20 @@ import net.minecraft.server.level.ServerLevel
 /**
  * 把一块屏幕的播放状态拨到录像里的那一帧。
  *
- * 必须在服务端主线程调用。来源是摄像机时忽略地址。地址不合法时保持屏幕原样并返回 false。
+ * 必须在服务端主线程调用。坐标上没有已加载的屏幕、来源或衰减无法识别、地址不合法，或宽高、分辨率、帧率超出屏幕允许范围时返回 false，屏幕保持原样。
+ * 宽高要在 0.125 到 64，分辨率每边 16 到 8192 且像素数不超过 33554432，帧率 1 到 240。
+ * [layout] 为空时不改宽高、分辨率、帧率和镜子，来源、地址和播放字段仍会写回。来源是摄像机时忽略地址。
  */
 object ReplayScreens {
+    data class ScreenLayout(
+        val width: Float,
+        val height: Float,
+        val resX: Int,
+        val resY: Int,
+        val fps: Int,
+        val mirror: Boolean,
+    )
+
     fun apply(
         level: ServerLevel,
         pos: BlockPos,
@@ -23,12 +34,29 @@ object ReplayScreens {
         audioEnabled: Boolean,
         attenuation: String,
         audibleDistance: Float,
+    ): Boolean = apply(
+        level, pos, sourceType, url, playing, loop, positionSeconds, volume, audioEnabled, attenuation, audibleDistance, null,
+    )
+
+    fun apply(
+        level: ServerLevel,
+        pos: BlockPos,
+        sourceType: String,
+        url: String,
+        playing: Boolean,
+        loop: Boolean,
+        positionSeconds: Double,
+        volume: Float,
+        audioEnabled: Boolean,
+        attenuation: String,
+        audibleDistance: Float,
+        layout: ScreenLayout?,
     ): Boolean {
         val screen = runCatching { CameraController.screen(level, pos) }.getOrNull() ?: return false
         val type = runCatching { MediaSourceType.parse(sourceType) }.getOrNull() ?: return false
         val falloff = runCatching { AudioAttenuation.parse(attenuation) }.getOrNull() ?: return false
-        val media = runCatching {
-            screen.config.media.copy(
+        val config = runCatching {
+            val media = screen.config.media.copy(
                 sourceType = type,
                 sourceUrl = if (type.isMedia) url else "",
                 playing = playing,
@@ -38,8 +66,17 @@ object ReplayScreens {
                 attenuation = falloff,
                 audibleDistance = audibleDistance.coerceIn(1f, 256f),
             ).anchored(level.gameTime, positionSeconds.coerceAtLeast(0.0))
+            val sized = if (layout == null) screen.config else screen.config.copy(
+                width = layout.width,
+                height = layout.height,
+                resX = layout.resX,
+                resY = layout.resY,
+                fps = layout.fps,
+                mirror = layout.mirror,
+            )
+            sized.copy(media = media)
         }.getOrNull() ?: return false
-        screen.configure(screen.config.copy(media = media))
+        screen.configure(config)
         return true
     }
 }
